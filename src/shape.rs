@@ -807,8 +807,26 @@ impl ShapeSpan {
             cached_words.extend(words.drain(..).rev());
         }
 
+        // Step 1: Shape the entire span as one unit
+        let mut whole_span_word = cached_words.pop().unwrap_or_else(ShapeWord::empty);
+        whole_span_word.build(
+            font_system,
+            line,
+            attrs_list,
+            span_range.clone(),
+            level,
+            false,
+            shaping,
+        );
+        let all_glyphs = mem::take(&mut whole_span_word.glyphs);
+        cached_words.push(whole_span_word);
+
+        // Step 2: Collect break positions and identify whitespace ranges
+        let mut break_points: Vec<(usize, bool)> = Vec::new();
+
         let mut start_word = 0;
         for (end_lb, _) in unicode_linebreak::linebreaks(span) {
+            // Find where whitespace starts (scanning backwards from end_lb)
             let mut start_lb = end_lb;
             for (i, c) in span[start_word..end_lb].char_indices().rev() {
                 // TODO: Not all whitespace characters are linebreakable, e.g. 00A0 (No-break
@@ -821,37 +839,62 @@ impl ShapeSpan {
                     break;
                 }
             }
+
+            // Non-whitespace segment: [start_word, start_lb)
             if start_word < start_lb {
-                let mut word = cached_words.pop().unwrap_or_else(ShapeWord::empty);
-                word.build(
-                    font_system,
-                    line,
-                    attrs_list,
-                    (span_range.start + start_word)..(span_range.start + start_lb),
-                    level,
-                    false,
-                    shaping,
-                );
-                words.push(word);
+                break_points.push((start_word, false)); // false = not blank
             }
+
+            // Whitespace segment: each whitespace char becomes its own word
             if start_lb < end_lb {
-                for (i, c) in span[start_lb..end_lb].char_indices() {
-                    // assert!(c.is_whitespace());
-                    let mut word = cached_words.pop().unwrap_or_else(ShapeWord::empty);
-                    word.build(
-                        font_system,
-                        line,
-                        attrs_list,
-                        (span_range.start + start_lb + i)
-                            ..(span_range.start + start_lb + i + c.len_utf8()),
-                        level,
-                        true,
-                        shaping,
-                    );
-                    words.push(word);
+                for (i, _c) in span[start_lb..end_lb].char_indices() {
+                    break_points.push((start_lb + i, true)); // true = blank
                 }
             }
+
             start_word = end_lb;
+        }
+
+        // Step 3: Map character positions to glyph indices and create ShapeWords
+        let mut glyph_used = vec![false; all_glyphs.len()];
+
+        for i in 0..break_points.len() {
+            let (char_pos, is_blank) = break_points[i];
+            let char_pos_absolute = span_range.start + char_pos;
+
+            // Find the end character position for this word
+            let end_char_pos_absolute = if i + 1 < break_points.len() {
+                span_range.start + break_points[i + 1].0
+            } else {
+                span_range.end
+            };
+
+            // Create ShapeWord and collect glyphs that belong to this character range
+            let mut word = cached_words.pop().unwrap_or_else(ShapeWord::empty);
+            word.blank = is_blank;
+            word.glyphs.clear();
+
+            // A glyph belongs to this word if:
+            // - Its start position falls within [char_pos_absolute, end_char_pos_absolute)
+            // - It hasn't been assigned to a previous word yet
+            for (glyph_idx, glyph) in all_glyphs.iter().enumerate() {
+                if !glyph_used[glyph_idx]
+                    && glyph.start >= char_pos_absolute
+                    && glyph.start < end_char_pos_absolute
+                {
+                    word.glyphs.push(glyph.clone());
+                    glyph_used[glyph_idx] = true;
+                }
+            }
+
+            log::trace!(
+                "      Word{}: '{}' ({} glyphs)",
+                if is_blank { " BLANK" } else { "" },
+                &line[char_pos_absolute..end_char_pos_absolute],
+                word.glyphs.len()
+            );
+
+            words.push(word);
         }
 
         // Reverse glyphs in RTL lines
