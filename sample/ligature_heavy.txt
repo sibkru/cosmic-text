@@ -1,0 +1,27 @@
+|> -> => == != <= >= :: && || ++ -- << >>
+fn pipe() { data |> transform |> filter }
+fn arrow() { items.map(|x| -> x * 2) }
+fn equals() { if a == b && c != d { } }
+fn compare() { x <= y || y >= z }
+let lambda = |x| => x + 1;
+match result { Ok(v) => v, Err(e) => panic!() }
+items |> filter |> map |> collect
+x != y && y != z && z != x
+a == b || b == c || c == a
+ptr::read -> ptr::write -> ptr::copy
+Vec::new() -> Vec::push() -> Vec::pop()
+Option::Some => Option::None => Option::unwrap
+Result::Ok => Result::Err => Result::unwrap
+if x >= 0 && x <= 100 { valid } else { invalid }
+while i++ < n && j-- > 0 { loop_body }
+stream |> decode |> parse |> validate |> store
+config::load() -> config::parse() -> config::apply()
+left << 4 | right >> 4
+flags &= ~mask | new_bits
+*ptr++ = *src++ && count-- > 0
+fn() -> impl Trait + 'static
+Box<dyn Fn() -> Result<T, E>>
+async fn fetch() -> Result<Response, Error>
+move |x, y| -> (x + y, x - y)
+|a, b| if a != b { a } else { b }
+match (x, y) { (0, _) => zero, (_, 0) => zero, _ => other }
